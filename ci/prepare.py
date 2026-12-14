@@ -18,6 +18,8 @@ if actual != pin["commit"]:
     raise SystemExit("Upstream commit differs from upstream.json; refusing to apply a mismatched patch")
 patches = [
     root / "patches" / "voidgram-port.patch",
+    # Stage blocks that landed after the consolidated port.
+    root / "patches" / "voidgram-profile-banner.patch",
 ]
 for patch in patches:
     subprocess.run(["git", "apply", "--recount", "--check", str(patch)], cwd=source, check=True)

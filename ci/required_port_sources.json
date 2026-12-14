@@ -274,5 +274,9 @@
   "submodules/SettingsUI/Sources/AyuPlayerNightLookController.swift",
   "submodules/TelegramUIPreferences/Sources/AyuPlayerNightLook.swift",
   "submodules/SettingsUI/Sources/AyuNatsukinMusic.swift",
-  "submodules/TelegramUI/Resources/NatsukinMusic.mp3"
+  "submodules/TelegramUI/Resources/NatsukinMusic.mp3",
+  "submodules/TelegramCore/Sources/AyuGram/AyuProfileBanner.swift",
+  "submodules/TelegramUI/Components/AyuProfileBannerEditor/BUILD",
+  "submodules/TelegramUI/Components/AyuProfileBannerEditor/Sources/AyuProfileBannerEditor.swift",
+  "submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/AyuProfileBannerView.swift"
 ]
