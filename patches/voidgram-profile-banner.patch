@@ -1,0 +1,1672 @@
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuInterfaceSettings.swift b/submodules/TelegramCore/Sources/AyuGram/AyuInterfaceSettings.swift
+index 4ffbe98..a4d22a0 100644
+--- a/submodules/TelegramCore/Sources/AyuGram/AyuInterfaceSettings.swift
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuInterfaceSettings.swift
+@@ -21,6 +21,9 @@ public struct AyuInterfaceSettings: Codable, Equatable {
+     public var showSearchPhrase = true
+     public var showCopyMessageIds = true
+     public var showHideMessage = true
++    /// VoidGram profile banners: other people's banners, and their animation.
++    public var showProfileBanners = true
++    public var animateProfileBanners = true
+     // Desktop-parity display options (all off by default).
+     public var hideStories = false
+     public var hideSimilarChannels = false
+@@ -67,6 +70,7 @@ public struct AyuInterfaceSettings: Codable, Equatable {
+         case showAddFilter
+         case showRepeatText, showSearchPhrase, showCopyMessageIds
+         case showHideMessage
++        case showProfileBanners, animateProfileBanners
+         case hideStories, hideSimilarChannels, hidePremiumStatuses, hideUnreadCounters, revealSpoilers
+         case disableGreetingSticker, disableOpenLinkWarning, filterZalgo, spoofWebAppAsAndroid, unlimitedRecentStickers, streamerMode, hideAllChatsFolder, semiTransparentDeletedMessages, deletedMessageTransparency, backgroundNotifications
+         case disableNumberRounding, hidePhoneNumber, disableUnarchiveSwipe
+@@ -92,6 +96,8 @@ public struct AyuInterfaceSettings: Codable, Equatable {
+         self.showSearchPhrase = try values.decodeIfPresent(Bool.self, forKey: .showSearchPhrase) ?? true
+         self.showCopyMessageIds = try values.decodeIfPresent(Bool.self, forKey: .showCopyMessageIds) ?? true
+         self.showHideMessage = try values.decodeIfPresent(Bool.self, forKey: .showHideMessage) ?? true
++        self.showProfileBanners = try values.decodeIfPresent(Bool.self, forKey: .showProfileBanners) ?? true
++        self.animateProfileBanners = try values.decodeIfPresent(Bool.self, forKey: .animateProfileBanners) ?? true
+         self.hideStories = try values.decodeIfPresent(Bool.self, forKey: .hideStories) ?? false
+         self.hideSimilarChannels = try values.decodeIfPresent(Bool.self, forKey: .hideSimilarChannels) ?? false
+         self.hidePremiumStatuses = try values.decodeIfPresent(Bool.self, forKey: .hidePremiumStatuses) ?? false
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuProfileBanner.swift b/submodules/TelegramCore/Sources/AyuGram/AyuProfileBanner.swift
+new file mode 100644
+index 0000000..f0b7067
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuProfileBanner.swift
+@@ -0,0 +1,344 @@
++import Foundation
++
++/// A profile banner: a still image, an animated GIF or a short video shown behind the
++/// avatar in a profile. Files are kept as the user picked them together with the crop
++/// (and, for video, the loop range), so nothing is re-encoded on the device: the profile
++/// cover applies the crop while drawing.
++public enum AyuProfileBannerKind: String, Codable {
++    case image
++    case gif
++    case video
++}
++
++/// The visible part of the source, as fractions of its display size (0...1).
++public struct AyuProfileBannerCrop: Codable, Equatable {
++    public var x: Double
++    public var y: Double
++    public var width: Double
++    public var height: Double
++
++    public init(x: Double, y: Double, width: Double, height: Double) {
++        let width = min(max(width, 0.05), 1.0)
++        let height = min(max(height, 0.05), 1.0)
++        self.width = width
++        self.height = height
++        self.x = min(max(x, 0.0), 1.0 - width)
++        self.y = min(max(y, 0.0), 1.0 - height)
++    }
++
++    public static let full = AyuProfileBannerCrop(x: 0.0, y: 0.0, width: 1.0, height: 1.0)
++
++    public var isValid: Bool {
++        return self.width > 0.0 && self.height > 0.0 && self.x >= 0.0 && self.y >= 0.0
++            && self.x + self.width <= 1.0001 && self.y + self.height <= 1.0001
++    }
++
++    /// The pixel rectangle inside a source of the given size.
++    public func rect(width: Double, height: Double) -> (x: Double, y: Double, width: Double, height: Double) {
++        return (
++            x: self.x * width,
++            y: self.y * height,
++            width: self.width * width,
++            height: self.height * height
++        )
++    }
++}
++
++public struct AyuProfileBanner: Codable, Equatable {
++    public var kind: AyuProfileBannerKind
++    /// Name inside the peer's banner directory, e.g. "media.mp4".
++    public var fileName: String
++    public var crop: AyuProfileBannerCrop
++    /// Size of the source after its preferred orientation is applied.
++    public var displayWidth: Int32
++    public var displayHeight: Int32
++    /// A 3x2 affine matrix mapping the stored video's natural size to its display size.
++    /// Six values in the order a, b, c, d, tx, ty. Nil for still images and GIFs.
++    public var videoTransform: [Double]?
++    /// Video loop start in seconds (0 for stills).
++    public var startTime: Double
++    /// Video loop length in seconds (0 for stills).
++    public var duration: Double
++    public var updatedAt: Int32
++
++    public init(kind: AyuProfileBannerKind, fileName: String, crop: AyuProfileBannerCrop, displayWidth: Int32, displayHeight: Int32, videoTransform: [Double]?, startTime: Double, duration: Double, updatedAt: Int32) {
++        self.kind = kind
++        self.fileName = fileName
++        self.crop = crop
++        self.displayWidth = max(1, displayWidth)
++        self.displayHeight = max(1, displayHeight)
++        self.videoTransform = videoTransform
++        self.startTime = max(0.0, startTime)
++        self.duration = max(0.0, duration)
++        self.updatedAt = updatedAt
++    }
++
++    private enum CodingKeys: String, CodingKey {
++        case kind, fileName, crop, displayWidth, displayHeight, videoTransform, startTime, duration, updatedAt
++    }
++
++    public init(from decoder: Decoder) throws {
++        let values = try decoder.container(keyedBy: CodingKeys.self)
++        self.kind = (try? values.decode(AyuProfileBannerKind.self, forKey: .kind)) ?? .image
++        self.fileName = try values.decode(String.self, forKey: .fileName)
++        self.crop = (try? values.decode(AyuProfileBannerCrop.self, forKey: .crop)) ?? .full
++        self.displayWidth = max(1, (try? values.decode(Int32.self, forKey: .displayWidth)) ?? 1)
++        self.displayHeight = max(1, (try? values.decode(Int32.self, forKey: .displayHeight)) ?? 1)
++        self.videoTransform = try? values.decodeIfPresent([Double].self, forKey: .videoTransform)
++        self.startTime = max(0.0, (try? values.decode(Double.self, forKey: .startTime)) ?? 0.0)
++        self.duration = max(0.0, (try? values.decode(Double.self, forKey: .duration)) ?? 0.0)
++        self.updatedAt = (try? values.decode(Int32.self, forKey: .updatedAt)) ?? 0
++        if !self.crop.isValid {
++            self.crop = .full
++        }
++        if self.kind != .video {
++            self.videoTransform = nil
++            self.startTime = 0.0
++            self.duration = 0.0
++        }
++    }
++}
++
++public enum AyuProfileBannerError: LocalizedError {
++    case tooLarge
++    case tooLong
++    case unavailable
++    case unsupported
++
++    public var errorDescription: String? {
++        switch self {
++        case .tooLarge:
++            return "The file is larger than the profile banner limit."
++        case .tooLong:
++            return "The video is longer than the profile banner limit."
++        case .unavailable:
++            return "The selected file could not be read."
++        case .unsupported:
++            return "This file type cannot be used as a profile banner."
++        }
++    }
++}
++
++/// Local banner files, one directory per peer. Only this device has them until a banner
++/// registry hands out records for other people; the store never deletes files on its own.
++public final class AyuProfileBannerStore {
++    public static let shared = AyuProfileBannerStore()
++    public static let didChangeNotification = Notification.Name("AyuGram.ProfileBannerChanged")
++
++    /// The same ceiling as the signed team banner, so a future registry can carry either.
++    public static let maximumFileSize = 8 * 1024 * 1024
++    /// The cover loops behind an avatar; a longer clip is pointless and costs battery.
++    public static let maximumDuration = 10.0
++    public static let minimumDuration = 0.5
++
++    private let lock = NSLock()
++    private var cache: [Int64: AyuProfileBanner?] = [:]
++
++    private let rootURL: URL?
++
++    private init() {
++        self.rootURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
++            .appendingPathComponent("AyuGram", isDirectory: true)
++            .appendingPathComponent("ProfileBanners", isDirectory: true)
++    }
++
++    public func directory(for peerId: Int64) -> URL? {
++        guard let rootURL else {
++            return nil
++        }
++        return rootURL.appendingPathComponent(String(peerId), isDirectory: true)
++    }
++
++    public func banner(peerId: Int64) -> AyuProfileBanner? {
++        if AyuDecoyState.isActive {
++            return nil
++        }
++        self.lock.lock()
++        if let cached = self.cache[peerId] {
++            self.lock.unlock()
++            return cached
++        }
++        self.lock.unlock()
++
++        let loaded = self.loadFromDisk(peerId: peerId)
++        self.lock.lock()
++        self.cache[peerId] = loaded
++        self.lock.unlock()
++        return loaded
++    }
++
++    public func hasBanner(peerId: Int64) -> Bool {
++        return self.banner(peerId: peerId) != nil
++    }
++
++    public func mediaURL(peerId: Int64, banner: AyuProfileBanner) -> URL? {
++        // No file check on this path: it runs on every profile layout. A banner reaches
++        // the cache only after its file was written, and a file removed behind the app's
++        // back just renders nothing.
++        guard let directory = self.directory(for: peerId) else {
++            return nil
++        }
++        return directory.appendingPathComponent(banner.fileName)
++    }
++
++    /// Copies the picked file into the account's banner directory and stores its crop.
++    /// The write must succeed before the new banner is observable.
++    @discardableResult
++    public func install(peerId: Int64, sourceURL: URL, kind: AyuProfileBannerKind, crop: AyuProfileBannerCrop, displayWidth: Int32, displayHeight: Int32, videoTransform: [Double]?, startTime: Double, duration: Double) throws -> AyuProfileBanner {
++        guard let directory = self.directory(for: peerId) else {
++            throw AyuProfileBannerError.unavailable
++        }
++        let data: Data
++        do {
++            data = try Data(contentsOf: sourceURL, options: [.mappedIfSafe])
++        } catch {
++            throw AyuProfileBannerError.unavailable
++        }
++        guard data.count > 0, data.count <= AyuProfileBannerStore.maximumFileSize else {
++            throw AyuProfileBannerError.tooLarge
++        }
++        if kind == .video {
++            guard duration >= AyuProfileBannerStore.minimumDuration else {
++                throw AyuProfileBannerError.tooLong
++            }
++            guard duration <= AyuProfileBannerStore.maximumDuration else {
++                throw AyuProfileBannerError.tooLong
++            }
++        }
++
++        let extensionName = AyuProfileBannerStore.fileExtension(for: kind)
++        let fileName = "media." + extensionName
++        let banner = AyuProfileBanner(
++            kind: kind,
++            fileName: fileName,
++            crop: crop.isValid ? crop : .full,
++            displayWidth: displayWidth,
++            displayHeight: displayHeight,
++            videoTransform: kind == .video ? videoTransform : nil,
++            startTime: kind == .video ? startTime : 0.0,
++            duration: kind == .video ? duration : 0.0,
++            updatedAt: Int32(Date().timeIntervalSince1970)
++        )
++        let encoder = JSONEncoder()
++        encoder.outputFormatting = [.sortedKeys]
++        let json = try encoder.encode(banner)
++
++        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
++        for existing in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [] {
++            if existing.lastPathComponent != fileName {
++                try? FileManager.default.removeItem(at: existing)
++            }
++        }
++        let mediaURL = directory.appendingPathComponent(fileName)
++        #if os(iOS)
++        try data.write(to: mediaURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
++        #else
++        try data.write(to: mediaURL, options: .atomic)
++        #endif
++        #if os(iOS)
++        try json.write(to: directory.appendingPathComponent("banner.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
++        #else
++        try json.write(to: directory.appendingPathComponent("banner.json"), options: .atomic)
++        #endif
++
++        self.lock.lock()
++        self.cache[peerId] = banner
++        self.lock.unlock()
++        NotificationCenter.default.post(name: AyuProfileBannerStore.didChangeNotification, object: nil, userInfo: ["peerId": peerId])
++        return banner
++    }
++
++    public func remove(peerId: Int64) {
++        if let directory = self.directory(for: peerId) {
++            try? FileManager.default.removeItem(at: directory)
++        }
++        self.lock.lock()
++        self.cache[peerId] = AyuProfileBanner?.none
++        self.lock.unlock()
++        NotificationCenter.default.post(name: AyuProfileBannerStore.didChangeNotification, object: nil, userInfo: ["peerId": peerId])
++    }
++
++    /// Files of removed accounts and replaced banners are cleaned up here rather than
++    /// on every read: the list is read once when the screen appears.
++    public func pruneOrphans(existingPeerIds: Set<Int64>) {
++        guard let rootURL else {
++            return
++        }
++        let entries = (try? FileManager.default.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: nil)) ?? []
++        for entry in entries {
++            guard let peerId = Int64(entry.lastPathComponent) else {
++                try? FileManager.default.removeItem(at: entry)
++                continue
++            }
++            if !existingPeerIds.contains(peerId) {
++                try? FileManager.default.removeItem(at: entry)
++            }
++        }
++    }
++
++    private func loadFromDisk(peerId: Int64) -> AyuProfileBanner? {
++        guard let directory = self.directory(for: peerId) else {
++            return nil
++        }
++        guard let data = try? Data(contentsOf: directory.appendingPathComponent("banner.json")),
++              let banner = try? JSONDecoder().decode(AyuProfileBanner.self, from: data) else {
++            return nil
++        }
++        guard FileManager.default.fileExists(atPath: directory.appendingPathComponent(banner.fileName).path) else {
++            return nil
++        }
++        return banner
++    }
++
++    private static func fileExtension(for kind: AyuProfileBannerKind) -> String {
++        switch kind {
++        case .image: return "img"
++        case .gif: return "gif"
++        case .video: return "mp4"
++        }
++    }
++}
++
++/// What the cover needs to draw: the file plus how much of it is visible.
++public struct AyuProfileBannerAsset: Equatable {
++    public let peerId: Int64
++    public let kind: AyuProfileBannerKind
++    public let url: URL
++    public let crop: AyuProfileBannerCrop
++    public let displayWidth: Int32
++    public let displayHeight: Int32
++    public let videoTransform: [Double]?
++    public let startTime: Double
++    public let duration: Double
++    public let updatedAt: Int32
++
++    public init(peerId: Int64, banner: AyuProfileBanner, url: URL) {
++        self.peerId = peerId
++        self.kind = banner.kind
++        self.url = url
++        self.crop = banner.crop
++        self.displayWidth = banner.displayWidth
++        self.displayHeight = banner.displayHeight
++        self.videoTransform = banner.videoTransform
++        self.startTime = banner.startTime
++        self.duration = banner.duration
++        self.updatedAt = banner.updatedAt
++    }
++
++    public static func ==(lhs: AyuProfileBannerAsset, rhs: AyuProfileBannerAsset) -> Bool {
++        return lhs.peerId == rhs.peerId
++            && lhs.url == rhs.url
++            && lhs.crop == rhs.crop
++            && lhs.updatedAt == rhs.updatedAt
++            && lhs.startTime == rhs.startTime
++            && lhs.duration == rhs.duration
++    }
++
++    public static func resolve(peerId: Int64) -> AyuProfileBannerAsset? {
++        guard let banner = AyuProfileBannerStore.shared.banner(peerId: peerId),
++              let url = AyuProfileBannerStore.shared.mediaURL(peerId: peerId, banner: banner) else {
++            return nil
++        }
++        return AyuProfileBannerAsset(peerId: peerId, banner: banner, url: url)
++    }
++}
+diff --git a/submodules/TelegramUI/Components/AyuProfileBannerEditor/BUILD b/submodules/TelegramUI/Components/AyuProfileBannerEditor/BUILD
+new file mode 100644
+index 0000000..6183aad
+--- /dev/null
++++ b/submodules/TelegramUI/Components/AyuProfileBannerEditor/BUILD
+@@ -0,0 +1,22 @@
++load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
++
++swift_library(
++    name = "AyuProfileBannerEditor",
++    module_name = "AyuProfileBannerEditor",
++    srcs = glob([
++        "Sources/**/*.swift",
++    ]),
++    copts = [
++        "-warnings-as-errors",
++    ],
++    deps = [
++        "//submodules/Display",
++        "//submodules/SSignalKit/SwiftSignalKit",
++        "//submodules/TelegramCore",
++        "//submodules/TelegramPresentationData",
++        "//submodules/AccountContext",
++    ],
++    visibility = [
++        "//visibility:public",
++    ],
++)
+diff --git a/submodules/TelegramUI/Components/AyuProfileBannerEditor/Sources/AyuProfileBannerEditor.swift b/submodules/TelegramUI/Components/AyuProfileBannerEditor/Sources/AyuProfileBannerEditor.swift
+new file mode 100644
+index 0000000..59f7abb
+--- /dev/null
++++ b/submodules/TelegramUI/Components/AyuProfileBannerEditor/Sources/AyuProfileBannerEditor.swift
+@@ -0,0 +1,542 @@
++import Foundation
++import UIKit
++import PhotosUI
++import UniformTypeIdentifiers
++import AVFoundation
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import AccountContext
++
++/// The profile cover is a little wider than tall; the crop frame matches what the header
++/// shows behind the avatar and the title (see PeerInfoHeaderNode's 327 pt at 390 pt width).
++public let ayuProfileBannerAspect: CGFloat = 6.0 / 5.0
++
++private func ayuBannerString(_ ru: Bool, _ ruText: String, _ enText: String) -> String {
++    return ru ? ruText : enText
++}
++
++/// Pick a picture, GIF or video, frame it like an avatar and keep it as the profile banner.
++/// The file is stored as picked, with the crop (and the loop range for video) next to it.
++public final class AyuProfileBannerEditorController: UIViewController, PHPickerViewControllerDelegate, UIScrollViewDelegate {
++    private let context: AccountContext
++    private let peerId: Int64
++    public var onSaved: (() -> Void)?
++
++    private let topBarView = UIView()
++    private let cancelButton = UIButton(type: .system)
++    private let doneButton = UIButton(type: .system)
++    private let titleLabel = UILabel()
++    private let cropContainer = UIView()
++    private let scrollView = UIScrollView()
++    private let contentView = UIView()
++    private let imageView = UIImageView()
++    private let hintLabel = UILabel()
++    private let progressView = UIActivityIndicatorView(style: .large)
++    private let trimView = AyuProfileBannerTrimView()
++    private let trimLabelsView = UIView()
++
++    private var player: AVPlayer?
++    private var playerLayer: AVPlayerLayer?
++
++    private var sourceURL: URL?
++    private var sourceKind: AyuProfileBannerKind = .image
++    private var sourceDisplaySize: CGSize = .zero
++    private var sourceVideoTransform: [Double]?
++    private var sourceDuration: Double = 0.0
++    private var fitScale: CGFloat = 1.0
++    private var didLayoutContent = false
++
++    private var selectedLower: Double = 0.0
++    private var selectedUpper: Double = 0.0
++
++    private var ru: Bool {
++        return self.context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
++    }
++
++    public init(context: AccountContext, peerId: Int64) {
++        self.context = context
++        self.peerId = peerId
++
++        super.init(nibName: nil, bundle: nil)
++
++        self.modalPresentationStyle = .fullScreen
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    deinit {
++        self.player?.pause()
++    }
++
++    public override var preferredStatusBarStyle: UIStatusBarStyle {
++        return .lightContent
++    }
++
++    public override func viewDidLoad() {
++        super.viewDidLoad()
++        self.view.backgroundColor = .black
++
++        self.topBarView.backgroundColor = UIColor(white: 0.06, alpha: 1.0)
++
++        let title = ayuBannerString(self.ru, "Баннер профиля", "Profile banner")
++        self.titleLabel.text = title
++        self.titleLabel.textColor = .white
++        self.titleLabel.font = .systemFont(ofSize: 17.0, weight: .semibold)
++        self.titleLabel.textAlignment = .center
++        self.titleLabel.adjustsFontForContentSizeCategory = true
++
++        self.cancelButton.setTitle(ayuBannerString(self.ru, "Отмена", "Cancel"), for: .normal)
++        self.cancelButton.tintColor = UIColor(rgb: 0x0a84ff)
++        self.cancelButton.addTarget(self, action: #selector(self.cancelPressed), for: .touchUpInside)
++
++        self.doneButton.setTitle(ayuBannerString(self.ru, "Готово", "Done"), for: .normal)
++        self.doneButton.tintColor = UIColor(rgb: 0x0a84ff)
++        self.doneButton.titleLabel?.font = .systemFont(ofSize: 17.0, weight: .semibold)
++        self.doneButton.addTarget(self, action: #selector(self.donePressed), for: .touchUpInside)
++        self.doneButton.isEnabled = false
++        self.doneButton.alpha = 0.4
++
++        self.cropContainer.backgroundColor = UIColor(white: 0.12, alpha: 1.0)
++        self.cropContainer.clipsToBounds = true
++        self.cropContainer.layer.cornerRadius = 14.0
++
++        self.scrollView.backgroundColor = .black
++        self.scrollView.showsHorizontalScrollIndicator = false
++        self.scrollView.showsVerticalScrollIndicator = false
++        self.scrollView.bouncesZoom = false
++        self.scrollView.decelerationRate = .fast
++        self.scrollView.delegate = self
++        self.scrollView.clipsToBounds = true
++
++        self.imageView.contentMode = .scaleAspectFill
++        self.imageView.clipsToBounds = true
++
++        self.contentView.addSubview(self.imageView)
++        self.scrollView.addSubview(self.contentView)
++        self.cropContainer.addSubview(self.scrollView)
++
++        self.hintLabel.text = ayuBannerString(self.ru, "Двигай и масштабируй так, как будет видно в профиле", "Move and zoom to frame the profile cover")
++        self.hintLabel.textColor = UIColor(white: 1.0, alpha: 0.6)
++        self.hintLabel.font = .systemFont(ofSize: 13.0)
++        self.hintLabel.textAlignment = .center
++        self.hintLabel.numberOfLines = 0
++
++        self.trimView.isHidden = true
++        self.trimView.changed = { [weak self] lower, upper in
++            guard let self else {
++                return
++            }
++            self.selectedLower = lower
++            self.selectedUpper = upper
++            self.player?.seek(to: CMTime(seconds: lower, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
++        }
++
++        self.progressView.color = .white
++        self.progressView.hidesWhenStopped = true
++
++        self.view.addSubview(self.cropContainer)
++        self.view.addSubview(self.hintLabel)
++        self.view.addSubview(self.trimView)
++        self.view.addSubview(self.progressView)
++        self.view.addSubview(self.topBarView)
++        self.topBarView.addSubview(self.cancelButton)
++        self.topBarView.addSubview(self.titleLabel)
++        self.topBarView.addSubview(self.doneButton)
++
++        self.view.bringSubviewToFront(self.topBarView)
++
++        Queue.mainQueue().after(0.35, {
++            self.presentMediaPicker()
++        })
++    }
++
++    public override func viewDidLayoutSubviews() {
++        super.viewDidLayoutSubviews()
++
++        let size = self.view.bounds.size
++        let safeInsets = self.view.safeAreaInsets
++        let topBarHeight: CGFloat = 56.0 + safeInsets.top
++
++        self.topBarView.frame = CGRect(x: 0.0, y: 0.0, width: size.width, height: topBarHeight)
++        self.cancelButton.frame = CGRect(x: 8.0, y: safeInsets.top + 8.0, width: 90.0, height: 40.0)
++        self.doneButton.frame = CGRect(x: size.width - 98.0, y: safeInsets.top + 8.0, width: 90.0, height: 40.0)
++        self.titleLabel.frame = CGRect(x: 100.0, y: safeInsets.top + 8.0, width: size.width - 200.0, height: 40.0)
++
++        let sideInset: CGFloat = 20.0
++        let available = CGSize(width: size.width - sideInset * 2.0, height: size.height)
++        var cropWidth = available.width
++        var cropHeight = floor(cropWidth / ayuProfileBannerAspect)
++        let maximumHeight = size.height - topBarHeight - 210.0
++        if cropHeight > maximumHeight {
++            cropHeight = maximumHeight
++            cropWidth = floor(cropHeight * ayuProfileBannerAspect)
++        }
++        let hasTrim = self.sourceKind == .video
++        let trimHeight: CGFloat = hasTrim ? 74.0 : 0.0
++        let totalHeight = cropHeight + trimHeight
++        let cropY = topBarHeight + max(12.0, (maximumHeight + 40.0 - totalHeight) / 2.0)
++        self.cropContainer.frame = CGRect(x: floor((size.width - cropWidth) / 2.0), y: cropY, width: cropWidth, height: cropHeight)
++        self.scrollView.frame = CGRect(origin: .zero, size: self.cropContainer.bounds.size)
++
++        self.hintLabel.frame = CGRect(x: sideInset, y: self.cropContainer.frame.maxY + 14.0, width: size.width - sideInset * 2.0, height: 40.0)
++
++        self.trimView.frame = CGRect(x: sideInset + 8.0, y: self.cropContainer.frame.maxY + 58.0, width: size.width - (sideInset + 8.0) * 2.0, height: 30.0)
++        self.trimView.isHidden = !hasTrim
++
++        self.progressView.frame = self.cropContainer.frame
++
++        if self.sourceURL != nil {
++            self.layoutContentIfNeeded()
++        }
++    }
++
++    // MARK: - Picker
++
++    private func presentMediaPicker() {
++        var configuration = PHPickerConfiguration(photoLibrary: .shared())
++        configuration.filter = .any(of: [.images, .videos])
++        configuration.selectionLimit = 1
++        configuration.preferredAssetRepresentationMode = .current
++        let picker = PHPickerViewController(configuration: configuration)
++        picker.delegate = self
++        self.present(picker, animated: true)
++    }
++
++    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
++        picker.dismiss(animated: true)
++        guard let provider = results.first?.itemProvider else {
++            Queue.mainQueue().after(0.16, {
++                self.dismiss(animated: true)
++            })
++            return
++        }
++        self.loadItemProvider(provider)
++    }
++
++    private func loadItemProvider(_ provider: NSItemProvider) {
++        if provider.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
++            self.loadFile(provider: provider, type: UTType.gif.identifier, kind: .gif)
++        } else if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
++            self.loadFile(provider: provider, type: UTType.movie.identifier, kind: .video)
++        } else {
++            self.loadFile(provider: provider, type: UTType.image.identifier, kind: .image)
++        }
++    }
++
++    private func loadFile(provider: NSItemProvider, type: String, kind: AyuProfileBannerKind) {
++        self.progressView.startAnimating()
++        provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
++            guard let url else {
++                DispatchQueue.main.async {
++                    self.progressView.stopAnimating()
++                    self.presentFailure()
++                }
++                return
++            }
++            // The provider's file is removed when this callback returns.
++            let suffix = kind == .video ? ".mov" : (kind == .gif ? ".gif" : ".img")
++            let destination = FileManager.default.temporaryDirectory
++                .appendingPathComponent("ayu-banner-\(UUID().uuidString)\(suffix)")
++            try? FileManager.default.removeItem(at: destination)
++            do {
++                try FileManager.default.copyItem(at: url, to: destination)
++            } catch {
++                DispatchQueue.main.async {
++                    self.progressView.stopAnimating()
++                    self.presentFailure()
++                }
++                return
++            }
++            DispatchQueue.main.async {
++                self.progressView.stopAnimating()
++                switch kind {
++                case .video:
++                    self.prepareVideo(url: destination)
++                case .image, .gif:
++                    self.prepareImage(url: destination, kind: kind)
++                }
++            }
++        }
++    }
++
++    // MARK: - Content
++
++    private func prepareImage(url: URL, kind: AyuProfileBannerKind) {
++        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
++              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
++                kCGImageSourceCreateThumbnailFromImageAlways: true,
++                kCGImageSourceCreateThumbnailWithTransform: true,
++                kCGImageSourceThumbnailMaxPixelSize: 2400,
++                kCGImageSourceShouldCacheImmediately: true
++              ] as CFDictionary) else {
++            self.presentFailure()
++            return
++        }
++        self.configureReady(sourceURL: url, kind: kind, displaySize: CGSize(width: image.width, height: image.height), videoTransform: nil, duration: 0.0)
++        self.imageView.image = UIImage(cgImage: image)
++    }
++
++    private func prepareVideo(url: URL) {
++        guard #available(iOS 16.0, *) else {
++            self.presentFailure()
++            return
++        }
++        Task { @MainActor in
++            let asset = AVURLAsset(url: url)
++            let tracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
++            guard let track = tracks.first,
++                  let naturalSize = try? await track.load(.naturalSize),
++                  let transform = try? await track.load(.preferredTransform),
++                  let duration = try? await asset.load(.duration) else {
++                self.presentFailure()
++                return
++            }
++            let displayRect = CGRect(origin: .zero, size: naturalSize).applying(transform)
++            let displaySize = CGSize(width: abs(displayRect.width), height: abs(displayRect.height))
++            guard displaySize.width > 1.0, displaySize.height > 1.0, duration.seconds > 0.0 else {
++                self.presentFailure()
++                return
++            }
++
++            let item = AVPlayerItem(url: url)
++            let player = AVPlayer(playerItem: item)
++            player.isMuted = true
++            let layer = AVPlayerLayer(player: player)
++            layer.videoGravity = .resize
++            self.player?.pause()
++            self.player = player
++            self.playerLayer = layer
++            self.contentView.addSubview(self.imageView)
++            self.imageView.isHidden = true
++            self.contentView.layer.addSublayer(layer)
++
++            let span = min(AyuProfileBannerStore.maximumDuration, duration.seconds)
++            self.selectedLower = 0.0
++            self.selectedUpper = span
++            self.trimView.configure(duration: duration.seconds, lower: 0.0, upper: span)
++
++            self.configureReady(
++                sourceURL: url,
++                kind: .video,
++                displaySize: displaySize,
++                videoTransform: [transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty],
++                duration: duration.seconds
++            )
++            self.layoutContentIfNeeded()
++
++            // Loop inside the picked range.
++            NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main, using: { [weak self] _ in
++                guard let self else {
++                    return
++                }
++                self.player?.seek(to: CMTime(seconds: self.selectedLower, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
++                self.player?.play()
++            })
++            player.play()
++        }
++    }
++
++    private func configureReady(sourceURL: URL, kind: AyuProfileBannerKind, displaySize: CGSize, videoTransform: [Double]?, duration: Double) {
++        self.sourceURL = sourceURL
++        self.sourceKind = kind
++        self.sourceDisplaySize = displaySize
++        self.sourceVideoTransform = videoTransform
++        self.sourceDuration = duration
++        self.didLayoutContent = false
++        self.doneButton.isEnabled = true
++        self.doneButton.alpha = 1.0
++        self.hintLabel.text = kind == .video
++            ? ayuBannerString(self.ru, "Двигай и масштабируй кадр; ползунком ниже выбери до 10 секунд", "Move and zoom the frame; pick up to 10 seconds below")
++            : ayuBannerString(self.ru, "Двигай и масштабируй так, как будет видно в профиле", "Move and zoom to frame the profile cover")
++        self.setNeedsStatusBarAppearanceUpdate()
++        self.view.setNeedsLayout()
++        self.view.layoutIfNeeded()
++    }
++
++    private func layoutContentIfNeeded() {
++        guard self.sourceURL != nil, self.cropContainer.bounds.width > 1.0 else {
++            return
++        }
++        let cropSize = self.cropContainer.bounds.size
++        let displaySize = self.sourceDisplaySize
++        guard displaySize.width > 1.0, displaySize.height > 1.0 else {
++            return
++        }
++        let scale = max(cropSize.width / displaySize.width, cropSize.height / displaySize.height)
++        if !self.didLayoutContent {
++            self.didLayoutContent = true
++            self.fitScale = scale
++            let contentSize = CGSize(width: floor(displaySize.width * scale), height: floor(displaySize.height * scale))
++            self.contentView.frame = CGRect(origin: .zero, size: contentSize)
++            self.imageView.frame = self.contentView.bounds
++            self.playerLayer?.frame = self.contentView.bounds
++            self.scrollView.contentSize = contentSize
++            self.scrollView.minimumZoomScale = 1.0
++            self.scrollView.maximumZoomScale = 4.0
++            self.scrollView.zoomScale = 1.0
++            self.scrollView.contentOffset = CGPoint(
++                x: max(0.0, (contentSize.width - cropSize.width) / 2.0),
++                y: max(0.0, (contentSize.height - cropSize.height) / 2.0)
++            )
++        } else {
++            self.imageView.frame = self.contentView.bounds
++            self.playerLayer?.frame = self.contentView.bounds
++        }
++    }
++
++    public func viewForZooming(in scrollView: UIScrollView) -> UIView? {
++        return self.contentView
++    }
++
++    // MARK: - Actions
++
++    @objc private func cancelPressed() {
++        self.dismiss(animated: true)
++    }
++
++    @objc private func donePressed() {
++        guard let sourceURL = self.sourceURL else {
++            return
++        }
++        let cropSize = self.scrollView.bounds.size
++        let scale = self.scrollView.zoomScale
++        let contentSize = self.scrollView.contentSize
++        guard cropSize.width > 0.0, contentSize.width > 0.0, contentSize.height > 0.0 else {
++            return
++        }
++        let visible = CGRect(
++            x: self.scrollView.contentOffset.x,
++            y: self.scrollView.contentOffset.y,
++            width: cropSize.width / scale,
++            height: cropSize.height / scale
++        )
++        let crop = AyuProfileBannerCrop(
++            x: Double(visible.minX / contentSize.width),
++            y: Double(visible.minY / contentSize.height),
++            width: Double(visible.width / contentSize.width),
++            height: Double(visible.height / contentSize.height)
++        )
++        let duration = self.sourceKind == .video ? max(0.0, self.selectedUpper - self.selectedLower) : 0.0
++        do {
++            try AyuProfileBannerStore.shared.install(
++                peerId: self.peerId,
++                sourceURL: sourceURL,
++                kind: self.sourceKind,
++                crop: crop,
++                displayWidth: Int32(self.sourceDisplaySize.width.rounded()),
++                displayHeight: Int32(self.sourceDisplaySize.height.rounded()),
++                videoTransform: self.sourceVideoTransform,
++                startTime: self.sourceKind == .video ? self.selectedLower : 0.0,
++                duration: duration
++            )
++        } catch {
++            self.presentFailure()
++            return
++        }
++        self.onSaved?()
++        self.dismiss(animated: true)
++    }
++
++    private func presentFailure() {
++        let alert = UIAlertController(
++            title: ayuBannerString(self.ru, "Не получилось", "Something went wrong"),
++            message: ayuBannerString(self.ru, "Файл не подошёл. Нужен PNG, GIF или видео до 8 МБ и до 10 секунд.", "That file cannot be used. Pick a PNG, GIF or a video up to 8 MB and 10 seconds."),
++            preferredStyle: .alert
++        )
++        alert.addAction(UIAlertAction(title: ayuBannerString(self.ru, "OK", "OK"), style: .default))
++        self.present(alert, animated: true)
++    }
++}
++
++/// A two-handle range control for the video loop; 0.5 s minimum, the store caps at 10 s.
++final class AyuProfileBannerTrimView: UIControl {
++    var changed: ((Double, Double) -> Void)?
++
++    private let trackView = UIView()
++    private let selectionView = UIView()
++    private let lowerHandle = UIView()
++    private let upperHandle = UIView()
++
++    private var duration: Double = 0.0
++    private var lower: Double = 0.0
++    private var upper: Double = 1.0
++    private var activeHandle: Int = 0
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.isUserInteractionEnabled = true
++
++        self.trackView.backgroundColor = UIColor(white: 1.0, alpha: 0.2)
++        self.trackView.isUserInteractionEnabled = false
++        self.trackView.layer.cornerRadius = 2.0
++        self.selectionView.backgroundColor = UIColor(rgb: 0x0a84ff)
++        self.selectionView.isUserInteractionEnabled = false
++        self.selectionView.layer.cornerRadius = 2.0
++        for handle in [self.lowerHandle, self.upperHandle] {
++            handle.backgroundColor = .white
++            handle.layer.cornerRadius = 9.0
++            handle.isUserInteractionEnabled = false
++        }
++        self.addSubview(self.trackView)
++        self.addSubview(self.selectionView)
++        self.addSubview(self.lowerHandle)
++        self.addSubview(self.upperHandle)
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    func configure(duration: Double, lower: Double, upper: Double) {
++        self.duration = max(0.1, duration)
++        self.lower = max(0.0, min(lower, self.duration))
++        self.upper = max(self.lower + 0.5, min(upper, self.duration))
++        self.setNeedsLayout()
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        let height = self.bounds.height
++        self.trackView.frame = CGRect(x: 0.0, y: height / 2.0 - 2.0, width: self.bounds.width, height: 4.0)
++        let lowerX = CGFloat(self.lower / self.duration) * self.bounds.width
++        let upperX = CGFloat(self.upper / self.duration) * self.bounds.width
++        self.selectionView.frame = CGRect(x: lowerX, y: height / 2.0 - 2.0, width: max(2.0, upperX - lowerX), height: 4.0)
++        self.lowerHandle.frame = CGRect(x: lowerX - 9.0, y: 0.0, width: 18.0, height: height)
++        self.upperHandle.frame = CGRect(x: upperX - 9.0, y: 0.0, width: 18.0, height: height)
++    }
++
++    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
++        let x = touch.location(in: self).x
++        let lowerX = CGFloat(self.lower / self.duration) * self.bounds.width
++        let upperX = CGFloat(self.upper / self.duration) * self.bounds.width
++        self.activeHandle = abs(x - lowerX) <= abs(x - upperX) ? 0 : 1
++        return true
++    }
++
++    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
++        guard self.duration > 0.0, self.bounds.width > 0.0 else {
++            return false
++        }
++        let x = max(0.0, min(self.bounds.width, touch.location(in: self).x))
++        let value = Double(x / self.bounds.width) * self.duration
++        if self.activeHandle == 0 {
++            self.lower = max(0.0, min(value, self.upper - 0.5))
++        } else {
++            self.upper = max(self.lower + 0.5, min(value, self.duration))
++        }
++        if self.upper - self.lower > AyuProfileBannerStore.maximumDuration {
++            if self.activeHandle == 0 {
++                self.lower = self.upper - AyuProfileBannerStore.maximumDuration
++            } else {
++                self.upper = self.lower + AyuProfileBannerStore.maximumDuration
++            }
++        }
++        self.setNeedsLayout()
++        self.changed?(self.lower, self.upper)
++        return true
++    }
++}
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/AyuProfileBannerView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/AyuProfileBannerView.swift
+new file mode 100644
+index 0000000..7497ced
+--- /dev/null
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/AyuProfileBannerView.swift
+@@ -0,0 +1,361 @@
++import Foundation
++import UIKit
++import AVFoundation
++import TelegramCore
++
++/// Draws a profile banner behind the avatar: a still image, an animated GIF or a muted video
++/// looping inside the picked range. The crop is applied while drawing, so the stored file
++/// stays exactly as the user picked it and nothing is re-encoded on the device.
++final class AyuProfileBannerView: UIView {
++    private let imageLayer = CALayer()
++    private let videoContainer = UIView()
++
++    private var asset: AyuProfileBannerAsset?
++    private var imageLoadToken: Int = 0
++    private var imageLoadQueue = DispatchQueue(label: "AyuGram.ProfileBannerImage", qos: .userInitiated)
++
++    private var gifSource: CGImageSource?
++    private var gifFrameCount: Int = 0
++    private var gifFrameIndex: Int = 0
++    private var gifTimer: Timer?
++
++    private var player: AVQueuePlayer?
++    private var looper: AVPlayerLooper?
++    private var playerLayer: AVPlayerLayer?
++
++    private(set) var isAnimating: Bool = false
++    private var isActive: Bool = false
++    private var isInWindow: Bool = false
++    private var prefersStaticFrame: Bool = false
++    private var observers: [NSObjectProtocol] = []
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++
++        self.isUserInteractionEnabled = false
++        self.clipsToBounds = true
++        self.backgroundColor = .black
++
++        self.imageLayer.contentsGravity = .resizeAspectFill
++        self.imageLayer.masksToBounds = true
++        self.layer.addSublayer(self.imageLayer)
++
++        self.videoContainer.backgroundColor = .black
++        self.videoContainer.isUserInteractionEnabled = false
++        self.addSubview(self.videoContainer)
++
++        // The banner must not keep decoding in the background or behind a lock screen.
++        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willResignActiveNotification] {
++            self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: { [weak self] _ in
++                self?.setActive(false)
++            }))
++        }
++        self.observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { [weak self] _ in
++            guard let self else {
++                return
++            }
++            self.setActive(self.isInWindow)
++        }))
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    deinit {
++        for observer in self.observers {
++            NotificationCenter.default.removeObserver(observer)
++        }
++        self.gifTimer?.invalidate()
++        self.player?.pause()
++        self.looper?.disableLooping()
++    }
++
++    override func didMoveToWindow() {
++        super.didMoveToWindow()
++        self.isInWindow = self.window != nil
++        if self.window == nil {
++            self.setActive(false)
++        } else if UIApplication.shared.applicationState == .active {
++            self.setActive(true)
++        }
++    }
++
++    /// Static animation is used for Reduce Motion and Low Power Mode: the first frame stays.
++    static var systemPrefersStaticFrame: Bool {
++        if UIAccessibility.isReduceMotionEnabled {
++            return true
++        }
++        if ProcessInfo.processInfo.isLowPowerModeEnabled {
++            return true
++        }
++        return false
++    }
++
++    func setActive(_ active: Bool) {
++        let active = active && self.window != nil && UIApplication.shared.applicationState == .active
++        guard self.isActive != active else {
++            return
++        }
++        self.isActive = active
++        self.updatePlayback()
++    }
++
++    func update(asset: AyuProfileBannerAsset?, prefersStaticFrame: Bool) {
++        let changed = self.asset != asset
++        self.asset = asset
++        self.prefersStaticFrame = prefersStaticFrame
++        guard changed else {
++            self.updatePlayback()
++            return
++        }
++        self.reset()
++        guard let asset else {
++            return
++        }
++        switch asset.kind {
++        case .image:
++            self.loadImage(asset: asset, animated: false)
++        case .gif:
++            self.loadImage(asset: asset, animated: true)
++        case .video:
++            self.loadVideo(asset: asset)
++        }
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        self.imageLayer.frame = self.bounds
++        self.videoContainer.frame = self.bounds
++        self.playerLayer?.frame = self.videoContainer.bounds
++    }
++
++    private func reset() {
++        self.imageLoadToken += 1
++        self.gifTimer?.invalidate()
++        self.gifTimer = nil
++        self.gifSource = nil
++        self.gifFrameCount = 0
++        self.gifFrameIndex = 0
++        self.imageLayer.contents = nil
++        self.imageLayer.contentsRect = CGRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0)
++
++        self.looper?.disableLooping()
++        self.looper = nil
++        self.player?.pause()
++        self.player = nil
++        self.playerLayer?.removeFromSuperlayer()
++        self.playerLayer = nil
++        self.isAnimating = false
++    }
++
++    // MARK: - Still images and GIFs
++
++    private func loadImage(asset: AyuProfileBannerAsset, animated: Bool) {
++        self.imageLoadToken += 1
++        let token = self.imageLoadToken
++        let url = asset.url
++        let crop = asset.crop
++        self.imageLoadQueue.async { [weak self] in
++            let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
++            var frameCount = 0
++            var firstImage: CGImage?
++            if let source {
++                frameCount = CGImageSourceGetCount(source)
++                firstImage = AyuProfileBannerView.thumbnail(source: source, index: 0)
++            }
++            DispatchQueue.main.async {
++                guard let self, self.imageLoadToken == token else {
++                    return
++                }
++                if let firstImage {
++                    self.imageLayer.contents = firstImage
++                    self.imageLayer.contentsRect = CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height)
++                }
++                if animated, frameCount > 1 {
++                    self.gifSource = source
++                    self.gifFrameCount = frameCount
++                    self.gifFrameIndex = 0
++                    self.updatePlayback()
++                }
++            }
++        }
++    }
++
++    private static func thumbnail(source: CGImageSource, index: Int) -> CGImage? {
++        let options: [CFString: Any] = [
++            kCGImageSourceCreateThumbnailFromImageAlways: true,
++            kCGImageSourceCreateThumbnailWithTransform: true,
++            kCGImageSourceThumbnailMaxPixelSize: 1440,
++            kCGImageSourceShouldCacheImmediately: true
++        ]
++        return CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
++    }
++
++    private static func frameDelay(source: CGImageSource, index: Int) -> Double {
++        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
++              let gif = properties[kCGImagePropertyGIFDictionary] as? [CFString: Any] else {
++            return 0.1
++        }
++        let unclamped = (gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
++            ?? (gif[kCGImagePropertyGIFDelayTime] as? Double)
++            ?? 0.1
++        return min(max(unclamped, 1.0 / 30.0), 0.5)
++    }
++
++    private func startGifTimer() {
++        guard self.gifTimer == nil, let source = self.gifSource, self.gifFrameCount > 1 else {
++            return
++        }
++        let index = self.gifFrameIndex
++        let delay = AyuProfileBannerView.frameDelay(source: source, index: index)
++        self.gifTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false, block: { [weak self] _ in
++            guard let self, self.isAnimating, let source = self.gifSource else {
++                return
++            }
++            self.gifTimer = nil
++            self.gifFrameIndex = (self.gifFrameIndex + 1) % max(1, self.gifFrameCount)
++            if let frame = AyuProfileBannerView.thumbnail(source: source, index: self.gifFrameIndex) {
++                self.imageLayer.contents = frame
++            }
++            self.startGifTimer()
++        })
++    }
++
++    // MARK: - Video
++
++    private func loadVideo(asset: AyuProfileBannerAsset) {
++        guard #available(iOS 16.0, *) else {
++            return
++        }
++        Task { [weak self] in
++            let prepared = await AyuProfileBannerVideo.prepare(asset: asset)
++            guard let self, self.asset == asset else {
++                return
++            }
++            guard let prepared else {
++                return
++            }
++            let player = AVQueuePlayer()
++            player.isMuted = true
++            player.actionAtItemEnd = .advance
++            let item = AVPlayerItem(asset: prepared.composition)
++            item.videoComposition = prepared.videoComposition
++            let playerLayer = AVPlayerLayer(player: player)
++            playerLayer.videoGravity = .resizeAspectFill
++            playerLayer.frame = self.videoContainer.bounds
++            self.videoContainer.layer.addSublayer(playerLayer)
++            self.playerLayer = playerLayer
++            self.player = player
++            self.looper = AVPlayerLooper(player: player, templateItem: item)
++            self.updatePlayback()
++        }
++    }
++
++    private func updatePlayback() {
++        let shouldAnimate = self.isActive && !self.prefersStaticFrame
++        self.isAnimating = shouldAnimate
++
++        if let player = self.player {
++            if shouldAnimate {
++                player.play()
++            } else {
++                player.pause()
++            }
++        }
++
++        if self.gifSource != nil {
++            if shouldAnimate {
++                self.startGifTimer()
++            } else {
++                self.gifTimer?.invalidate()
++                self.gifTimer = nil
++            }
++        }
++    }
++}
++
++/// Builds the looped composition for a stored video: the picked range, the source's own
++/// orientation and the banner crop, rendered at the crop's pixel size.
++enum AyuProfileBannerVideo {
++    struct Prepared {
++        let composition: AVMutableComposition
++        let videoComposition: AVVideoComposition
++    }
++
++    @available(iOS 16.0, *)
++    static func prepare(asset: AyuProfileBannerAsset) async -> Prepared? {
++        let videoAsset = AVURLAsset(url: asset.url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
++        let tracks: [AVAssetTrack]
++        do {
++            tracks = try await videoAsset.loadTracks(withMediaType: .video)
++        } catch {
++            return nil
++        }
++        guard let track = tracks.first else {
++            return nil
++        }
++        let naturalSize: CGSize
++        let duration: CMTime
++        do {
++            naturalSize = try await track.load(.naturalSize)
++            duration = try await videoAsset.load(.duration)
++        } catch {
++            return nil
++        }
++        guard naturalSize.width > 1.0, naturalSize.height > 1.0 else {
++            return nil
++        }
++
++        let transform: CGAffineTransform
++        if let values = asset.videoTransform, values.count == 6 {
++            transform = CGAffineTransform(a: CGFloat(values[0]), b: CGFloat(values[1]), c: CGFloat(values[2]), d: CGFloat(values[3]), tx: CGFloat(values[4]), ty: CGFloat(values[5]))
++        } else {
++            transform = .identity
++        }
++
++        let displayRect = CGRect(origin: .zero, size: naturalSize).applying(transform)
++        let displaySize = CGSize(width: abs(displayRect.width), height: abs(displayRect.height))
++        guard displaySize.width > 1.0, displaySize.height > 1.0 else {
++            return nil
++        }
++        let crop = asset.crop
++        let cropRect = CGRect(
++            x: CGFloat(crop.x) * displaySize.width,
++            y: CGFloat(crop.y) * displaySize.height,
++            width: max(1.0, CGFloat(crop.width) * displaySize.width),
++            height: max(1.0, CGFloat(crop.height) * displaySize.height)
++        )
++
++        let start = CMTime(seconds: asset.startTime, preferredTimescale: 600)
++        let requested = CMTime(seconds: asset.duration, preferredTimescale: 600)
++        let available = CMTimeSubtract(duration, start)
++        guard available > .zero else {
++            return nil
++        }
++        let range = CMTimeRange(start: start, duration: CMTimeMinimum(requested, available))
++
++        let composition = AVMutableComposition()
++        guard let compositionTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
++            return nil
++        }
++        do {
++            try compositionTrack.insertTimeRange(range, of: track, at: .zero)
++        } catch {
++            return nil
++        }
++
++        let videoComposition = AVMutableVideoComposition()
++        videoComposition.renderSize = CGSize(width: floor(cropRect.width), height: floor(cropRect.height))
++        videoComposition.frameDuration = CMTime(value: 1, timescale: 30)
++        let instruction = AVMutableVideoCompositionInstruction()
++        instruction.timeRange = CMTimeRange(start: .zero, duration: composition.duration)
++        let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: compositionTrack)
++        let cropped = transform.concatenating(CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
++        layerInstruction.setTransform(cropped, at: .zero)
++        instruction.layerInstructions = [layerInstruction]
++        videoComposition.instructions = [instruction]
++
++        return Prepared(composition: composition, videoComposition: videoComposition)
++    }
++}
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
+index ca78432..e6357f4 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent/Sources/PeerInfoCoverComponent.swift
+@@ -67,9 +67,13 @@ public final class PeerInfoCoverComponent: Component {
+         case managedBot(EnginePeer)
+         case status(PeerEmojiStatus)
+         case custom(UIColor?, UIColor?, UIColor?, Int64?)
++        /// VoidGram: a profile banner (image, GIF or looped video) from the local banner store.
++        case ayuBanner(AyuProfileBannerAsset)
+         
+         func colors(context: AccountContext, isDark: Bool) -> (UIColor, UIColor)? {
+             switch self {
++            case .ayuBanner:
++                return nil
+             case let .peer(peer):
+                 if let colors = peer.profileColor.flatMap({ context.peerNameColors.getProfile($0, dark: isDark) }) {
+                     let backgroundColor = colors.main
+@@ -120,6 +124,8 @@ public final class PeerInfoCoverComponent: Component {
+                 return nil
+             case let .custom(_, _, _, fileId):
+                 return fileId
++            case .ayuBanner:
++                return nil
+             }
+         }
+     }
+@@ -137,6 +143,8 @@ public final class PeerInfoCoverComponent: Component {
+     public let avatarTransitionFraction: CGFloat
+     public let patternTransitionFraction: CGFloat
+     public let patternIconScale: CGFloat
++    /// Whether animated banners may play; Reduce Motion and Low Power Mode also stop them.
++    public let animateBanners: Bool
+     
+     public init(
+         context: AccountContext,
+@@ -152,7 +160,8 @@ public final class PeerInfoCoverComponent: Component {
+         gradientCenter: CGPoint = CGPoint(x: 0.5, y: 0.5),
+         avatarTransitionFraction: CGFloat,
+         patternTransitionFraction: CGFloat,
+-        patternIconScale: CGFloat = 1.0
++        patternIconScale: CGFloat = 1.0,
++        animateBanners: Bool = true
+     ) {
+         self.context = context
+         self.subject = subject
+@@ -168,6 +177,7 @@ public final class PeerInfoCoverComponent: Component {
+         self.avatarTransitionFraction = avatarTransitionFraction
+         self.patternTransitionFraction = patternTransitionFraction
+         self.patternIconScale = patternIconScale
++        self.animateBanners = animateBanners
+     }
+     
+     public static func ==(lhs: PeerInfoCoverComponent, rhs: PeerInfoCoverComponent) -> Bool {
+@@ -213,6 +223,9 @@ public final class PeerInfoCoverComponent: Component {
+         if lhs.patternIconScale != rhs.patternIconScale {
+             return false
+         }
++        if lhs.animateBanners != rhs.animateBanners {
++            return false
++        }
+         return true
+     }
+     
+@@ -223,6 +236,7 @@ public final class PeerInfoCoverComponent: Component {
+         private let avatarBackgroundPatternMaskLayer: SimpleLayer
+         private let avatarBackgroundGradientLayer: SimpleGradientLayer
+         private let backgroundPatternContainer: UIView
++        private let ayuBannerView = AyuProfileBannerView()
+         private var logoIcon: ComponentView<Empty>?
+         
+         private var currentSize: CGSize?
+@@ -272,6 +286,12 @@ public final class PeerInfoCoverComponent: Component {
+             
+             self.addSubview(self.backgroundPatternContainer)
+             
++            // The media sits above the fill colour and below the gradient that keeps the
++            // title and buttons readable; the emoji pattern layer is hidden while it is on.
++            self.addSubview(self.ayuBannerView)
++            self.layer.insertSublayer(self.ayuBannerView.layer, below: self.backgroundGradientLayer)
++            self.ayuBannerView.isHidden = true
++            
+             self.layer.allowsGroupOpacity = true
+             self.backgroundView.layer.allowsGroupOpacity = true
+         }
+@@ -486,12 +506,25 @@ public final class PeerInfoCoverComponent: Component {
+             let backgroundColor: UIColor
+             let secondaryBackgroundColor: UIColor
+             
++            var isAyuBanner = false
++            if case let .ayuBanner(asset) = component.subject {
++                isAyuBanner = true
++                self.ayuBannerView.isHidden = false
++                self.ayuBannerView.update(asset: asset, prefersStaticFrame: !component.animateBanners || AyuProfileBannerView.systemPrefersStaticFrame)
++            } else if !self.ayuBannerView.isHidden {
++                self.ayuBannerView.isHidden = true
++                self.ayuBannerView.update(asset: nil, prefersStaticFrame: true)
++            }
++            self.avatarBackgroundPatternContentsLayer.isHidden = isAyuBanner
++            self.backgroundPatternContainer.isHidden = isAyuBanner
++            self.backgroundView.isHidden = isAyuBanner
++            
+             if let subject = component.subject, let colors = subject.colors(context: component.context, isDark: component.isDark) {
+                 backgroundColor = colors.0
+                 secondaryBackgroundColor = colors.1
+             } else {
+-                backgroundColor = .clear
+-                secondaryBackgroundColor = .clear
++                backgroundColor = isAyuBanner ? .black : .clear
++                secondaryBackgroundColor = isAyuBanner ? .black : .clear
+             }
+             
+             let gradientWidth: CGFloat
+@@ -582,6 +615,16 @@ public final class PeerInfoCoverComponent: Component {
+             }
+             transition.setFrame(layer: self.avatarBackgroundGradientLayer, frame: CGSize(width: 300.0, height: 300.0).centered(around: component.avatarCenter))
+             transition.setAlpha(layer: self.avatarBackgroundGradientLayer, alpha: 1.0 - component.avatarTransitionFraction)
++
++            if isAyuBanner {
++                // Keep the title and buttons readable over arbitrary artwork.
++                self.backgroundGradientLayer.colors = [
++                    UIColor(white: 0.0, alpha: 0.0).cgColor,
++                    UIColor(white: 0.0, alpha: 0.45).cgColor
++                ]
++            }
++            transition.setFrame(view: self.ayuBannerView, frame: CGRect(origin: CGPoint(), size: availableSize))
++            self.ayuBannerView.setActive(!self.ayuBannerView.isHidden)
+             
+             let backgroundPatternContainerFrame = CGRect(origin: CGPoint(x: 0.0, y: availableSize.height), size: CGSize(width: availableSize.width, height: 0.0))
+             transition.containedViewLayoutTransition.updateFrameAdditive(view: self.backgroundPatternContainer, frame: backgroundPatternContainerFrame)
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+index ce9a53b..26bcbbd 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+@@ -702,6 +702,16 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         let actionButtonKeys: [PeerInfoHeaderButtonKey] = (self.isSettings || self.isMyProfile) ? [] : peerInfoHeaderActionButtons(peer: peer, isSecretChat: isSecretChat, isContact: isContact)
+         let buttonKeys: [PeerInfoHeaderButtonKey] = (self.isSettings || self.isMyProfile) ? [] : peerInfoHeaderButtons(peer: peer, cachedData: cachedData, isOpenedFromChat: self.isOpenedFromChat, isExpanded: true, videoCallsEnabled: width > 320.0 && self.videoCallsEnabled, isSecretChat: isSecretChat, isContact: isContact, threadInfo: threadData?.info)
+         
++        // VoidGram profile banner: a local file plus crop for people who set one on this
++        // device. The signed registry will feed other peers' records into the same store.
++        var ayuBannerAsset: AyuProfileBannerAsset?
++        if !self.isSettings, let peer, case .user = peer, peer.id.namespace == Namespaces.Peer.CloudUser {
++            let interface = self.context.account.network.ayuGhostMode.current.interface
++            if self.isMyProfile || interface.showProfileBanners {
++                ayuBannerAsset = AyuProfileBannerAsset.resolve(peerId: peer.id.toInt64())
++            }
++        }
++        
+         let backgroundCoverSubject: PeerInfoCoverComponent.Subject?
+         var backgroundCoverAnimateIn = false
+         var backgroundDefaultHeight: CGFloat = 254.0
+@@ -721,6 +731,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+                 }
+             }
+             hasBackground = true
++        } else if let peer, let ayuBannerAsset {
++            backgroundCoverSubject = .ayuBanner(ayuBannerAsset)
++            hasBackground = true
+         } else if let peer {
+             backgroundCoverSubject = .peer(peer)
+             if peer.effectiveProfileColor != nil {
+@@ -828,11 +841,11 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         
+         let avatarFrame = CGRect(origin: CGPoint(x: hasStrip ? bandCenteredOrigin(width: avatarSize, margin: 16.0) : floor((width - avatarSize) / 2.0), y: statusBarHeight + 22.0), size: CGSize(width: avatarSize, height: avatarSize))
+         
+-        let regularNavigationContentsAccentColor: UIColor = peer?.effectiveProfileColor != nil ? .white : presentationData.theme.list.itemAccentColor
++        let regularNavigationContentsAccentColor: UIColor = (peer?.effectiveProfileColor != nil || ayuBannerAsset != nil) ? .white : presentationData.theme.list.itemAccentColor
+         let collapsedHeaderNavigationContentsAccentColor = presentationData.theme.list.itemAccentColor
+         let expandedAvatarNavigationContentsAccentColor: UIColor = .white
+         
+-        let regularNavigationContentsPrimaryColor: UIColor = peer?.effectiveProfileColor != nil ? .white : presentationData.theme.list.itemPrimaryTextColor
++        let regularNavigationContentsPrimaryColor: UIColor = (peer?.effectiveProfileColor != nil || ayuBannerAsset != nil) ? .white : presentationData.theme.list.itemPrimaryTextColor
+         let collapsedHeaderNavigationContentsPrimaryColor = presentationData.theme.list.itemPrimaryTextColor
+         let expandedAvatarNavigationContentsPrimaryColor: UIColor = .white
+         
+@@ -844,7 +857,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         let collapsedHeaderButtonBackgroundColor: UIColor = .clear
+         let expandedAvatarHeaderButtonBackgroundColor: UIColor = UIColor(white: 0.0, alpha: 0.5)
+         
+-        let regularContentButtonForegroundColor: UIColor = peer?.effectiveProfileColor != nil ? UIColor.white : presentationData.theme.list.itemAccentColor
++        let regularContentButtonForegroundColor: UIColor = (peer?.effectiveProfileColor != nil || ayuBannerAsset != nil) ? UIColor.white : presentationData.theme.list.itemAccentColor
+         let collapsedHeaderContentButtonForegroundColor = presentationData.theme.list.itemAccentColor
+         let expandedAvatarContentButtonForegroundColor: UIColor = .white
+         
+@@ -2613,7 +2626,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+                 defaultHeight: backgroundDefaultHeight,
+                 gradientCenter: CGPoint(x: 0.5, y: buttonKeys.isEmpty ? 0.5 : 0.45),
+                 avatarTransitionFraction: max(0.0, min(1.0, titleCollapseFraction)),
+-                patternTransitionFraction: buttonsTransitionFraction * backgroundTransitionFraction
++                patternTransitionFraction: buttonsTransitionFraction * backgroundTransitionFraction,
++                animateBanners: self.context.account.network.ayuGhostMode.current.interface.animateProfileBanners
+             )),
+             environment: {},
+             containerSize: CGSize(width: width + bannerInset * 2.0, height: apparentBackgroundHeight + bannerInset)
+diff --git a/submodules/TelegramUI/Components/Settings/PeerNameColorScreen/BUILD b/submodules/TelegramUI/Components/Settings/PeerNameColorScreen/BUILD
+new file mode 100644
+index 0000000..2605645
+--- /dev/null
++++ b/submodules/TelegramUI/Components/Settings/PeerNameColorScreen/BUILD
+@@ -0,0 +1,71 @@
++load("@build_bazel_rules_swift//swift:swift.bzl", "swift_library")
++
++swift_library(
++    name = "PeerNameColorScreen",
++    module_name = "PeerNameColorScreen",
++    srcs = glob([
++        "Sources/**/*.swift",
++    ]),
++    copts = [
++        "-warnings-as-errors",
++    ],
++    deps = [
++        "//submodules/ContextUI",
++        "//submodules/AsyncDisplayKit",
++        "//submodules/Display",
++        "//submodules/TelegramCore",
++        "//submodules/SSignalKit/SwiftSignalKit",
++        "//submodules/TelegramPresentationData",
++        "//submodules/AccountContext",
++        "//submodules/ItemListUI",
++        "//submodules/PresentationDataUtils",
++        "//submodules/UndoUI",
++        "//submodules/WallpaperBackgroundNode",
++        "//submodules/ComponentFlow",
++        "//submodules/TelegramUI/Components/EmojiStatusComponent",
++        "//submodules/TelegramUI/Components/EntityKeyboard",
++        "//submodules/SolidRoundedButtonNode",
++        "//submodules/AppBundle",
++        "//submodules/PremiumUI",
++        "//submodules/TelegramUI/Components/PeerInfo/PeerInfoCoverComponent",
++        "//submodules/AvatarNode",
++        "//submodules/Components/ViewControllerComponent",
++        "//submodules/Components/BundleIconComponent",
++        "//submodules/TelegramUI/Components/AnimatedTextComponent",
++        "//submodules/TelegramUI/Components/ButtonComponent",
++        "//submodules/TelegramUI/Components/PremiumLockButtonSubtitleComponent",
++        "//submodules/TelegramUI/Components/ListItemComponentAdaptor",
++        "//submodules/TelegramUI/Components/ListSectionComponent",
++        "//submodules/TelegramUI/Components/ListActionItemComponent",
++        "//submodules/TelegramUI/Components/Settings/ThemeCarouselItem",
++        "//submodules/Components/MultilineTextComponent",
++        "//submodules/Components/BalancedTextComponent",
++        "//submodules/TelegramUI/Components/EmojiStatusSelectionComponent",
++        "//submodules/TelegramUI/Components/DynamicCornerRadiusView",
++        "//submodules/Components/ComponentDisplayAdapters",
++        "//submodules/WallpaperResources",
++        "//submodules/MediaPickerUI",
++        "//submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen",
++        "//submodules/TelegramUI/Components/Settings/WallpaperGridScreen",
++        "//submodules/TelegramUI/Components/Settings/BoostLevelIconComponent",
++        "//submodules/Markdown",
++        "//submodules/TelegramUI/Components/GroupStickerPackSetupController",
++        "//submodules/TelegramUI/Components/Chat/ChatMessageItemImpl",
++        "//submodules/TelegramUI/Components/Settings/PeerNameColorItem",
++        "//submodules/TelegramUI/Components/EmojiActionIconComponent",
++        "//submodules/TelegramUI/Components/TabSelectorComponent",
++        "//submodules/TelegramUI/Components/PlainButtonComponent",
++        "//submodules/TextFormat",
++        "//submodules/TelegramUI/Components/PeerInfo/CollectionTabItemComponent",
++        "//submodules/TelegramUI/Components/LottieComponent",
++        "//submodules/TelegramUI/Components/Gifts/GiftItemComponent",
++        "//submodules/TelegramUI/Components/Gifts/GiftLoadingShimmerView",
++        "//submodules/TelegramUI/Components/Gifts/GiftViewScreen",
++        "//submodules/TelegramUI/Components/Stars/BalanceNeededScreen",
++        "//submodules/TelegramUI/Components/EdgeEffect",
++        "//submodules/TelegramUI/Components/AyuProfileBannerEditor",
++    ],
++    visibility = [
++        "//visibility:public",
++    ],
++)
+diff --git a/submodules/TelegramUI/Components/Settings/PeerNameColorScreen/Sources/UserApperanceScreen.swift b/submodules/TelegramUI/Components/Settings/PeerNameColorScreen/Sources/UserApperanceScreen.swift
+index 94e75df..d3669e1 100644
+--- a/submodules/TelegramUI/Components/Settings/PeerNameColorScreen/Sources/UserApperanceScreen.swift
++++ b/submodules/TelegramUI/Components/Settings/PeerNameColorScreen/Sources/UserApperanceScreen.swift
+@@ -5,6 +5,7 @@ import Display
+ import AsyncDisplayKit
+ import SwiftSignalKit
+ import TelegramCore
++import AyuProfileBannerEditor
+ import TelegramPresentationData
+ import TelegramUIPreferences
+ import ItemListUI
+@@ -1366,6 +1367,52 @@ final class UserAppearanceScreenComponent: Component {
+                                     } ?? environment.theme.list.itemAccentColor, subject: .profile)
+                                 },
+                                 tag: addIconsTag
++                            ))),
++                            // VoidGram: the profile cover can be a picture, GIF or a short video
++                            // instead of the colour with an emoji pattern.
++                            AnyComponentWithIdentity(id: 2, component: AnyComponent(ListActionItemComponent(
++                                theme: environment.theme,
++                                style: .glass,
++                                title: AnyComponent(MultilineTextComponent(
++                                    text: .plain(NSAttributedString(
++                                        string: {
++                                            let ru = environment.strings.baseLanguageCode.hasPrefix("ru")
++                                            let style: String
++                                            switch peer.id.toInt64() > 0 ? AyuProfileBannerStore.shared.banner(peerId: peer.id.toInt64())?.kind : nil {
++                                            case .some(.video): style = ru ? "видео" : "video"
++                                            case .some(.gif): style = "GIF"
++                                            case .some(.image): style = ru ? "фото" : "photo"
++                                            case .none: style = ru ? "не задан" : "not set"
++                                            }
++                                            return (ru ? "Баннер профиля · " : "Profile banner · ") + style
++                                        }(),
++                                        font: Font.regular(17.0),
++                                        textColor: environment.theme.list.itemPrimaryTextColor
++                                    ))
++                                )),
++                                contextOptions: AyuProfileBannerStore.shared.banner(peerId: peer.id.toInt64()) != nil ? [ListActionItemComponent.ContextOption(
++                                    id: "ayu.banner.delete",
++                                    title: environment.strings.baseLanguageCode.hasPrefix("ru") ? "Удалить баннер" : "Remove banner",
++                                    color: .systemRed,
++                                    action: { [weak self] in
++                                        guard let self else {
++                                            return
++                                        }
++                                        AyuProfileBannerStore.shared.remove(peerId: peer.id.toInt64())
++                                        self.state?.updated(transition: .immediate)
++                                    }
++                                )] : [],
++                                action: { [weak self] _ in
++                                    guard let self else {
++                                        return
++                                    }
++                                    let editor = AyuProfileBannerEditorController(context: component.context, peerId: peer.id.toInt64())
++                                    editor.onSaved = { [weak self] in
++                                        self?.state?.updated(transition: .immediate)
++                                    }
++                                    self.environment?.controller()?.present(editor, animated: true)
++                                },
++                                tag: addIconsTag
+                             )))
+                         ],
+                         displaySeparators: true,
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift
+@@ -2814,7 +2814,7 @@
+         super.didLoad()
+ 
+         // A rating, frame or number the owner or a sponsor just saved shows without reopening the profile.
+-        self.ayuRegistryObservers = [AyuVerifiedRegistry.didChangeNotification, AyuSupportersManager.profileCosmeticsDidChange].map { name in
++        self.ayuRegistryObservers = [AyuVerifiedRegistry.didChangeNotification, AyuSupportersManager.profileCosmeticsDidChange, AyuProfileBannerStore.didChangeNotification].map { name in
+             return NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: { [weak self] _ in
+                 self?.requestLayout(animated: false)
+             })
