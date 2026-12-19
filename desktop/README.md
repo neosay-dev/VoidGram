@@ -1,6 +1,6 @@
-# VoidGram Desktop
+# 100gram Desktop
 
-VoidGram for Windows, Linux and macOS is AyuGram Desktop (`VERSION`) with the patches in `patches/`. It reads the same
+100gram for Windows, Linux and macOS is AyuGram Desktop (`VERSION`) with the patches in `patches/`. It reads the same
 badge server as the iPhone app and checks the same Ed25519 signature on the registry.
 
 ## What it does
@@ -15,17 +15,17 @@ badge server as the iPhone app and checks the same Ed25519 signature on the regi
 - **Glowing reactions**: a light behind each reaction in the colour of the reaction.
 - **Unique gifts (NFTs)** the owner gave a profile, listed first among its gifts in the gifts tab
   (only shown where the profile's gifts tab is shown).
-- **Bubble skins**: a sponsor's messages get the grey skin with the VoidGram mark; the owner's, a gold frame.
-- **Name and logo**: the app is VoidGram everywhere you see it (window, tray, settings, icon).
-- **Settings ▸ VoidGram ▸ "VoidGram: frame and name"** (sponsors and the owner): choose a frame,
+- **Bubble skins**: a sponsor's messages get the grey skin with the 100gram mark; the owner's, a gold frame.
+- **Name and logo**: the app is 100gram everywhere you see it (window, tray, settings, icon).
+- **Settings ▸ 100gram ▸ "100gram: frame and name"** (sponsors and the owner): choose a frame,
   its size and the name style, with a preview made of the avatar. The choice goes to the badge server,
   signed in with Mini App data Telegram gives for `@AyuZayavka_bot`.
 
 Not ported: the player, lyrics and the other phone-only features.
 
 On Linux, the data folder is still the one AyuGram Desktop uses (`~/.local/share/AyuGramDesktop`), so this client and
-AyuGram Desktop share one login and settings. Run only one of them at a time. On macOS, VoidGram uses
-`~/Library/Application Support/VoidGram Desktop/` and a separate bundle identifier, `com.voidgram.desktop`;
+AyuGram Desktop share one login and settings. Run only one of them at a time. On macOS, 100gram uses
+`~/Library/Application Support/100gram Desktop/` and a separate bundle identifier, `com.100gram.desktop`;
 it does not automatically copy an existing AyuGram account.
 
 ## Build (Arch)
@@ -41,13 +41,13 @@ TDESKTOP_API_ID=... TDESKTOP_API_HASH=... desktop/build-arch.sh
 ```
 
 Your own api id and hash come from <https://my.telegram.org>. `JOBS` (default 4) limits the compile
-jobs; each needs about 2 GB of memory. The binary is `~/.cache/voidgram-desktop/build/bin/VoidGram`.
+jobs; each needs about 2 GB of memory. The binary is `~/.cache/100gram-desktop/build/bin/100gram`.
 
 ## Changing the patches
 
-The work tree is `~/.cache/voidgram-desktop/src` (a clone of the tag in `VERSION`). Edit it, compile
-one file with `ninja -C ~/.cache/voidgram-desktop/build <object>.o`, and export with
-`git add -N Telegram/SourceFiles/voidgram && git diff --binary > desktop/patches/0001-voidgram.patch`.
+The work tree is `~/.cache/100gram-desktop/src` (a clone of the tag in `VERSION`). Edit it, compile
+one file with `ninja -C ~/.cache/100gram-desktop/build <object>.o`, and export with
+`git add -N Telegram/SourceFiles/100gram && git diff --binary > desktop/patches/0001-100gram.patch`.
 The build script resets the tree to the tag and applies every patch, so a second run is safe.
 
 ## Install and release
@@ -57,10 +57,10 @@ build: the Arch archive into `~/.local` on the Arch family, the `.deb` through a
 Ubuntu, the `.rpm` through dnf or zypper on Fedora, RHEL and openSUSE, and the generic archive into
 `~/.local` anywhere else (`--local` skips the package manager, `--distro ID` overrides the guess):
 
-    curl -fsSL https://raw.githubusercontent.com/neosay-dev/VoidGram/main/desktop/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/neosay-dev/100gram/main/desktop/install.sh | bash
 
 Or unpack a build and run `./install.sh`: it copies the program and icons to `~/.local`, adds
-"VoidGram" to the application menu (window class `com.voidgram.desktop`) and prints the list of
+"100gram" to the application menu (window class `com.100gram.desktop`) and prints the list of
 changes. `./install.sh --uninstall` removes it again.
 
 A release is made by tagging a tested commit `desktop-vX.Y.Z` and pushing the tag: the workflow
@@ -70,7 +70,7 @@ line per commit that touched `desktop/` since the previous `desktop-v*` tag).
 ## Windows
 
 `.github/workflows/desktop-windows.yml` ("Run workflow") builds the same patched AyuGram Desktop for
-Windows x64 and keeps `VoidGram.exe` in `voidgram-desktop-windows-x64.zip`. A cold run builds Qt,
+Windows x64 and keeps `100gram.exe` in `100gram-desktop-windows-x64.zip`. A cold run builds Qt,
 ffmpeg and WebRTC from source and takes hours; the libraries are cached, so a run that hits the
 time limit saves them and the next run goes on from there. Fill `release_tag` to attach the zip to a
 release.
@@ -78,12 +78,12 @@ release.
 ## Debian, Ubuntu, Fedora and the rest
 
 `.github/workflows/desktop-linux.yml` ("Run workflow") builds one generic Linux binary in AyuGram's
-Docker environment (Rocky Linux 8) and packs it as `voidgram-desktop-linux-generic-x86_64.tar.zst`
-(for `install.sh`), `voidgram-desktop-x86_64.deb` and `voidgram-desktop-x86_64.rpm`:
+Docker environment (Rocky Linux 8) and packs it as `100gram-desktop-linux-generic-x86_64.tar.zst`
+(for `install.sh`), `100gram-desktop-x86_64.deb` and `100gram-desktop-x86_64.rpm`:
 
 ```
-sudo apt install ./voidgram-desktop-x86_64.deb     # Debian, Ubuntu, Mint, ...
-sudo dnf install ./voidgram-desktop-x86_64.rpm     # Fedora, RHEL, openSUSE (zypper), ...
+sudo apt install ./100gram-desktop-x86_64.deb     # Debian, Ubuntu, Mint, ...
+sudo dnf install ./100gram-desktop-x86_64.rpm     # Fedora, RHEL, openSUSE (zypper), ...
 ```
 
 Qt, FFmpeg and WebRTC build in parallel jobs and are cached; the last job builds the client.
@@ -92,14 +92,14 @@ Qt, FFmpeg and WebRTC build in parallel jobs and are cached; the last job builds
 
 The macOS port uses the same `VERSION` and patches as Windows and Linux. Its extra patch,
 `patches/0002-macos.patch`, changes the native application menu and title preview, assigns the
-VoidGram bundle identifier, and generates all twelve macOS `.icns` resources from the patched
-VoidGram PNGs. The default Finder icon and alternate Dock icons therefore use the same artwork
+100gram bundle identifier, and generates all twelve macOS `.icns` resources from the patched
+100gram PNGs. The default Finder icon and alternate Dock icons therefore use the same artwork
 as the other desktop versions. This does not add the phone-only features listed above.
 
 ### GitHub Actions
 
 Pushing changes to the macOS build scripts, desktop patches or `VERSION` starts
-**VoidGram Desktop (macOS)** automatically. You can also run it manually in Actions
+**100gram Desktop (macOS)** automatically. You can also run it manually in Actions
 (`.github/workflows/desktop-macos.yml`) once the workflow is on the default branch. It uses the
 [GitHub macOS 26 image](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md)
 with Xcode and needs the existing `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` repository secrets.
@@ -108,8 +108,8 @@ No Apple developer certificate is required for this development package.
 The workflow builds a universal application containing `x86_64` and `arm64`, verifies its bundle
 identity, icon, architecture slices and ad hoc signature, then uploads:
 
-- `voidgram-desktop-macos-universal.dmg`, with an Applications shortcut;
-- `voidgram-desktop-macos-universal.zip`, preserving the application bundle and permissions;
+- `100gram-desktop-macos-universal.dmg`, with an Applications shortcut;
+- `100gram-desktop-macos-universal.zip`, preserving the application bundle and permissions;
 - `SHA256SUMS-macos.txt`.
 
 Leave `release_tag` empty for artifacts only, or provide an existing release tag to attach these
@@ -132,7 +132,7 @@ TDESKTOP_API_ID=... TDESKTOP_API_HASH=... bash desktop/build-macos.sh
 ```
 
 Use your own API credentials from <https://my.telegram.org>. The default working directory is
-`~/.cache/voidgram-desktop-macos`, separate from the Linux source and build. Libraries are built
+`~/.cache/100gram-desktop-macos`, separate from the Linux source and build. Libraries are built
 for both architectures; allow at least the upstream estimate of 55 GB of free disk space and
 several hours for the first run. `JOBS` defaults to 3. `BUILD_TYPE=Debug` selects a Debug build;
 the default is Release. A new patch set requires a fresh `WORK_DIR`, or moving the old `src`
@@ -147,8 +147,8 @@ TDESKTOP_API_ID=... TDESKTOP_API_HASH=... bash desktop/build-macos.sh build
 bash desktop/build-macos.sh package
 ```
 
-The app is at `~/.cache/voidgram-desktop-macos/src/out/Release/VoidGram.app`, and packages are in
-`~/.cache/voidgram-desktop-macos/dist`. `DIST_DIR` overrides the package directory. Packaging copies
+The app is at `~/.cache/100gram-desktop-macos/src/out/Release/100gram.app`, and packages are in
+`~/.cache/100gram-desktop-macos/dist`. `DIST_DIR` overrides the package directory. Packaging copies
 the built app before applying an ad hoc signature, preserving the original build output.
 
 ### Validation status

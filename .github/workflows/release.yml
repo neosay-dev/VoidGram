@@ -10,30 +10,30 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: VoidGram version, e.g. 27.8.3
+        description: 100gram version, e.g. 27.8.3
         required: true
       run_id:
         description: ID of the successful "Native iOS port" run whose IPA to publish (empty means a desktop-only release)
         required: false
         default: ''
       windows_run:
-        description: ID of a "VoidGram Desktop (Windows)" run (optional)
+        description: ID of a "100gram Desktop (Windows)" run (optional)
         required: false
         default: ''
       arch_run:
-        description: ID of a "VoidGram Desktop (Arch Linux)" run (optional)
+        description: ID of a "100gram Desktop (Arch Linux)" run (optional)
         required: false
         default: ''
       linux_run:
-        description: ID of a run with voidgram-desktop-linux-generic (Linux build or repack, optional)
+        description: ID of a run with 100gram-desktop-linux-generic (Linux build or repack, optional)
         required: false
         default: ''
       macos_run:
-        description: ID of a run with voidgram-desktop-macos-universal (macOS build or "from a finished build", optional)
+        description: ID of a run with 100gram-desktop-macos-universal (macOS build or "from a finished build", optional)
         required: false
         default: ''
       android_run:
-        description: ID of a "VoidGram Android" run (optional)
+        description: ID of a "100gram Android" run (optional)
         required: false
         default: ''
 
@@ -51,42 +51,42 @@ jobs:
         with:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
-          pattern: VoidGram-ios-*
+          pattern: 100gram-ios-*
           path: artifact/ios
       - if: inputs.windows_run != ''
         uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.windows_run }}
           github-token: ${{ github.token }}
-          name: voidgram-desktop-windows-x64
+          name: 100gram-desktop-windows-x64
           path: artifact/windows
       - if: inputs.arch_run != ''
         uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.arch_run }}
           github-token: ${{ github.token }}
-          name: voidgram-desktop-linux-x86_64
+          name: 100gram-desktop-linux-x86_64
           path: artifact/arch
       - if: inputs.linux_run != ''
         uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.linux_run }}
           github-token: ${{ github.token }}
-          name: voidgram-desktop-linux-generic
+          name: 100gram-desktop-linux-generic
           path: artifact/linux
       - if: inputs.macos_run != ''
         uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.macos_run }}
           github-token: ${{ github.token }}
-          name: voidgram-desktop-macos-universal
+          name: 100gram-desktop-macos-universal
           path: artifact/macos
       - if: inputs.android_run != ''
         uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.android_run }}
           github-token: ${{ github.token }}
-          name: voidgram-android
+          name: 100gram-android
           path: artifact/android
       - name: Publish
         env:
@@ -101,9 +101,9 @@ jobs:
           if [ -n "$RUN_ID" ]; then
             ipa=$(find artifact/ios -name '*.ipa' | head -n 1)
             test -n "$ipa" || { echo "::error::run $RUN_ID has no IPA"; exit 1; }
-            cp "$ipa" "files/VoidGram-${VERSION}.ipa"
+            cp "$ipa" "files/100gram-${VERSION}.ipa"
             tipa=$(find artifact/ios -name '*.tipa' | head -n 1)
-            if [ -n "$tipa" ]; then cp "$tipa" "files/VoidGram-${VERSION}-TrollStore.tipa"; fi
+            if [ -n "$tipa" ]; then cp "$tipa" "files/100gram-${VERSION}-TrollStore.tipa"; fi
           fi
           find artifact/android -type f -name '*.apk' -exec cp {} files/ \; 2>/dev/null || true
           find artifact/windows artifact/arch artifact/linux artifact/macos -type f \( -name '*.zip' -o -name '*.tar.zst' -o -name '*.deb' -o -name '*.rpm' -o -name '*.dmg' \) -exec cp {} files/ \; 2>/dev/null || true
@@ -137,7 +137,7 @@ jobs:
           # the new notes; otherwise it is created.
           if gh release view "v${VERSION}" >/dev/null 2>&1; then
             gh release upload "v${VERSION}" files/* --clobber
-            gh release edit "v${VERSION}" --title "VoidGram ${VERSION}" --notes-file release-notes.md --draft=false --latest
+            gh release edit "v${VERSION}" --title "100gram ${VERSION}" --notes-file release-notes.md --draft=false --latest
           else
-            gh release create "v${VERSION}" files/* --target "$GITHUB_SHA" --title "VoidGram ${VERSION}" --notes-file release-notes.md --latest
+            gh release create "v${VERSION}" files/* --target "$GITHUB_SHA" --title "100gram ${VERSION}" --notes-file release-notes.md --latest
           fi

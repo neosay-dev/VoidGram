@@ -1,7 +1,7 @@
 # Settings icons and resource optimization
 
-The new final patch, `patches/voidgram-settings-optimization.patch`, applies after
-`voidgram-big-update.patch` through `ci/prepare.py`.
+The new final patch, `patches/100gram-settings-optimization.patch`, applies after
+`100gram-big-update.patch` through `ci/prepare.py`.
 
 ## Behaviour
 
@@ -14,7 +14,7 @@ The new final patch, `patches/voidgram-settings-optimization.patch`, applies aft
 - Editable palette swatches retain their colours in either mode.
 - The category row for Local Premium uses Telegram's `Item List/Icons/Premium`;
   local notifications use Telegram's notification glyph. Plugins, media archive
-  and filters reuse the existing VoidGram vector assets.
+  and filters reuse the existing 100gram vector assets.
 - “Theme & background” now reads “Tabs, glass & effects”, matching its controls.
   “Customization” reads “Themes, colours & badges”, matching its palettes and
   colour controls. Category links, page titles and search labels agree in Russian
